@@ -132,7 +132,9 @@ Unknown private tags are read as VR=`UN` and stored as `bytes(len=N;hex32=...)`.
 - **Multi-value handling**: Multi-valued elements (VM>1) are split into separate rows
 - **Partitioned by modality and tag**: Enables efficient column-pruned queries (Parquet modes)
 - **Memory efficient**: Processes files in batches; flushes periodically to disk
-- **Resume-friendly**: Parquet mode appends new batch files; existing files are not deleted
+- **Append-only**: Each run adds new, uniquely named files; existing Parquet files are not deleted or overwritten.
+  Running the same input twice into one `--out_dir` therefore duplicates its rows.
+  `_build_summary.json` describes the latest run only
 
 ## Example Queries (Parquet)
 

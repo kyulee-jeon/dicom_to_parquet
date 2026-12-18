@@ -17,6 +17,7 @@ import os
 import sys
 import json
 import argparse
+import uuid
 from typing import Any, Dict, Iterable, List, Optional
 
 import pydicom
@@ -228,9 +229,10 @@ ARROW_SCHEMA = pa.schema([
 def write_partitioned_batch(out_dir: str, rows: list, schema: pa.Schema, batch_id: int) -> None:
     """
     Safe Hive-style partitioned write:
-      (example) out_dir/modality=CT/tag=00080020/part-b{batch_id}-{i}.parquet
+      (example) out_dir/modality=CT/tag=00080020/part-b{batch_id}-{uid}-{i}.parquet
     - No deletes
-    - No overwrites (unique filenames)
+    - No overwrites: each write gets a random uid, so later runs into the same
+      out_dir add files instead of replacing earlier ones
     """
     if not rows:
         return
@@ -257,7 +259,7 @@ def write_partitioned_batch(out_dir: str, rows: list, schema: pa.Schema, batch_i
         format=parquet_format,
         file_options=write_options,
         partitioning=partitioning,
-        basename_template=f"part-b{batch_id}-{{i}}.parquet",
+        basename_template=f"part-b{batch_id}-{uuid.uuid4().hex}-{{i}}.parquet",
         existing_data_behavior="overwrite_or_ignore",
     )
 
