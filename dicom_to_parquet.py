@@ -6,7 +6,7 @@ DICOM header -> "Silver layer" Parquet builder (tag-exploded)
 
 Output schema (per row):
   file_path, study_uid, series_uid, instance_uid, sop_class_uid, modality,
-  tag, vr, vm, path, value
+  study_date, study_datetime, tag, vr, vm, path, value
 
 - Reads DICOM with stop_before_pixels=True (fast; avoids pixel data)
 - Explodes all tags, including nested SQ, and multi-valued elements (VM>1)
@@ -18,11 +18,13 @@ import sys
 import json
 import argparse
 import uuid
+from datetime import date, datetime
 from typing import Any, Dict, Iterable, List, Optional
 
 import pydicom
 from pydicom.dataset import Dataset
 from pydicom.dataelem import DataElement
+from pydicom.multival import MultiValue
 from pydicom.tag import Tag
 
 import pyarrow as pa
@@ -77,7 +79,35 @@ def vm_to_str(elem: DataElement) -> str:
         return ""
 
 
-def get_top_ids(ds: Dataset) -> Dict[str, str]:
+def parse_study_date(da: str) -> Optional[date]:
+    """DA value (YYYYMMDD, or the retired YYYY.MM.DD) -> date; None if empty or invalid."""
+    s = da.strip().replace(".", "")
+    if len(s) != 8 or not s.isdigit():
+        return None
+    try:
+        return date(int(s[:4]), int(s[4:6]), int(s[6:]))
+    except ValueError:
+        return None
+
+
+def parse_study_datetime(da: str, tm: str) -> Optional[datetime]:
+    """Study Date + Study Time (HH[MM[SS[.F]]]). None unless both are valid, so
+    a missing time is never reported as midnight. No time zone conversion."""
+    d = parse_study_date(da)
+    hms, _, frac = tm.strip().replace(":", "").partition(".")
+    if d is None or len(hms) not in (2, 4, 6) or not hms.isdigit():
+        return None
+    if frac and not frac.isdigit():
+        return None
+    hms = hms.ljust(6, "0")
+    try:
+        return datetime(d.year, d.month, d.day, int(hms[:2]), int(hms[2:4]),
+                        int(hms[4:]), int(frac[:6].ljust(6, "0")))
+    except ValueError:
+        return None
+
+
+def get_top_ids(ds: Dataset) -> Dict[str, Any]:
     """Extract common IDs for partitioning and querying."""
     def g(name: str) -> str:
         return safe_str(getattr(ds, name, ""))
@@ -88,6 +118,8 @@ def get_top_ids(ds: Dataset) -> Dict[str, str]:
         "instance_uid": g("SOPInstanceUID"),
         "sop_class_uid": g("SOPClassUID"),
         "modality": g("Modality"),
+        "study_date": parse_study_date(g("StudyDate")),
+        "study_datetime": parse_study_datetime(g("StudyDate"), g("StudyTime")),
     }
     return out
 
@@ -182,8 +214,8 @@ def explode_dataset(
                 })
                 continue
 
-            # pydicom MultiValue behaves like list/tuple
-            if isinstance(val, (list, tuple)):
+            # pydicom MultiValue is a MutableSequence, not a list subclass
+            if isinstance(val, (list, tuple, MultiValue)):
                 for i, v in enumerate(val):
                     rows.append({
                         "file_path": file_path,
@@ -218,6 +250,8 @@ ARROW_SCHEMA = pa.schema([
     pa.field("instance_uid", pa.string()),
     pa.field("sop_class_uid", pa.string()),
     pa.field("modality", pa.string()),
+    pa.field("study_date", pa.date32()),
+    pa.field("study_datetime", pa.timestamp("us")),
     pa.field("tag", pa.string()),
     pa.field("vr", pa.string()),
     pa.field("vm", pa.string()),

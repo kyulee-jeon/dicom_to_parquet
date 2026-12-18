@@ -96,6 +96,8 @@ Each row represents one scalar value from one DICOM file:
 | `instance_uid` | SOP Instance UID |
 | `sop_class_uid` | SOP Class UID |
 | `modality` | Modality (e.g., MR, CT) |
+| `study_date` | Study Date `(0008,0020)` as a date; null if empty or invalid |
+| `study_datetime` | Study Date + Study Time `(0008,0030)` as a timestamp; null unless both are present |
 | `tag` | DICOM tag in 8-hex uppercase (e.g., `00080020`) |
 | `vr` | Value Representation (e.g., `DA`, `LO`, `UN`) |
 | `vm` | Value Multiplicity |
